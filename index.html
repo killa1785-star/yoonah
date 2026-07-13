@@ -1,67 +1,443 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ko">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>yoonah</title>
-<link rel="stylesheet" href="style.css">
+<title>BP-Guard AI · 수술 중 저혈압 예측</title>
+<style>
+  :root {
+    --bg: #0b0f14;
+    --panel: #121a23;
+    --panel-border: #223140;
+    --text: #e6edf3;
+    --text-dim: #8ba0b3;
+    --safe: #2fd08a;
+    --warn: #f5b942;
+    --danger: #ff4d5e;
+    --accent: #4da3ff;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Segoe UI", "Malgun Gothic", sans-serif;
+    height: 100%;
+  }
+  #app { max-width: 1000px; margin: 0 auto; padding: 24px 20px 60px; }
+
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 20px;
+  }
+  header h1 { font-size: 20px; margin: 0; letter-spacing: 0.3px; }
+  header .logo { color: var(--accent); font-weight: 700; }
+  .badge {
+    font-size: 12px; padding: 4px 10px; border-radius: 12px;
+    background: #1c2733; color: var(--text-dim); border: 1px solid var(--panel-border);
+  }
+
+  /* ---- Setup screen ---- */
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 12px;
+    padding: 24px;
+  }
+  .card h2 { margin-top: 0; font-size: 16px; color: var(--text-dim); font-weight: 600; }
+  .field-grid {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 16px 20px; margin: 16px 0 24px;
+  }
+  .field label { display: block; font-size: 13px; color: var(--text-dim); margin-bottom: 6px; }
+  .field input[type=text], .field input[type=number], .field select {
+    width: 100%; padding: 10px 12px; border-radius: 8px;
+    background: #0d141b; border: 1px solid var(--panel-border); color: var(--text); font-size: 14px;
+  }
+  .checkbox-row { display: flex; flex-wrap: wrap; gap: 10px 18px; }
+  .checkbox-row label { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--text); }
+
+  button {
+    cursor: pointer; border: none; border-radius: 8px; font-size: 14px; font-weight: 600;
+    padding: 12px 20px; transition: filter 0.15s ease;
+  }
+  button:hover { filter: brightness(1.1); }
+  button:active { filter: brightness(0.9); }
+  .btn-primary { background: var(--accent); color: #06131f; }
+  .btn-danger { background: var(--danger); color: #2a0006; }
+  .btn-ghost { background: transparent; color: var(--text-dim); border: 1px solid var(--panel-border); }
+  .btn-warn { background: var(--warn); color: #2a1c00; }
+
+  /* ---- Dashboard ---- */
+  #dashboard { display: none; }
+  .patient-strip {
+    display: flex; justify-content: space-between; align-items: center;
+    background: var(--panel); border: 1px solid var(--panel-border); border-radius: 12px;
+    padding: 14px 20px; margin-bottom: 18px; font-size: 14px; color: var(--text-dim);
+  }
+  .patient-strip strong { color: var(--text); }
+  .elapsed { font-variant-numeric: tabular-nums; color: var(--accent); font-weight: 700; }
+
+  .vitals-grid {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-bottom: 18px;
+  }
+  .vital-card {
+    background: var(--panel); border: 1px solid var(--panel-border); border-radius: 12px;
+    padding: 20px; text-align: center;
+  }
+  .vital-card .label { font-size: 13px; color: var(--text-dim); margin-bottom: 8px; }
+  .vital-card .value { font-size: 40px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .vital-card .unit { font-size: 14px; color: var(--text-dim); margin-left: 6px; }
+
+  .risk-card {
+    background: var(--panel); border: 2px solid var(--panel-border); border-radius: 14px;
+    padding: 24px; text-align: center; transition: border-color 0.3s ease, background 0.3s ease;
+  }
+  .risk-card .label { font-size: 14px; color: var(--text-dim); margin-bottom: 10px; letter-spacing: 0.5px; }
+  .risk-card .score { font-size: 64px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; }
+  .risk-card .score-unit { font-size: 22px; font-weight: 600; }
+  .risk-bar-track {
+    margin-top: 18px; height: 14px; border-radius: 7px; background: #0d141b;
+    border: 1px solid var(--panel-border); overflow: hidden;
+  }
+  .risk-bar-fill { height: 100%; width: 0%; background: var(--safe); transition: width 0.4s ease, background 0.4s ease; }
+  .risk-status { margin-top: 10px; font-size: 13px; font-weight: 600; color: var(--text-dim); }
+
+  .risk-card.level-safe   { border-color: var(--safe); }
+  .risk-card.level-warn   { border-color: var(--warn); background: rgba(245, 185, 66, 0.08); }
+  .risk-card.level-danger {
+    border-color: var(--danger); background: rgba(255, 77, 94, 0.12);
+    animation: pulse-danger 1s ease-in-out infinite;
+  }
+  @keyframes pulse-danger {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(255,77,94,0.35); }
+    50% { box-shadow: 0 0 0 10px rgba(255,77,94,0); }
+  }
+
+  .actions-row { display: flex; gap: 12px; margin-top: 20px; justify-content: flex-end; }
+
+  /* ---- Modal ---- */
+  #modal-overlay {
+    display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.6);
+    align-items: center; justify-content: center; z-index: 50;
+  }
+  #modal-overlay.show { display: flex; }
+  .modal {
+    background: #1a0e10; border: 2px solid var(--danger); border-radius: 14px;
+    padding: 32px; max-width: 420px; text-align: center;
+    box-shadow: 0 0 40px rgba(255,77,94,0.4);
+  }
+  .modal .icon { font-size: 44px; margin-bottom: 8px; }
+  .modal h3 { color: var(--danger); font-size: 22px; margin: 0 0 10px; }
+  .modal p { color: var(--text); font-size: 14px; line-height: 1.6; margin-bottom: 22px; }
+  .modal .modal-actions { display: flex; gap: 10px; justify-content: center; }
+
+  .disclaimer {
+    margin-top: 20px; font-size: 12px; color: var(--text-dim); text-align: center; line-height: 1.6;
+  }
+</style>
 </head>
 <body>
+<div id="app">
 
-<header class="hero">
-  <nav class="navbar">
-    <div class="logo">TRAVEL BLOG</div>
-    <ul class="nav-links">
-      <li><a href="#about">About</a></li>
-      <li><a href="#destinations">Destinations</a></li>
-      <li><a href="#contact">Contact</a></li>
-    </ul>
-  </nav>
+  <header>
+    <h1><span class="logo">BP-Guard</span> AI · 수술 중 저혈압 예측</h1>
+    <span class="badge" id="statusBadge">대기 중</span>
+  </header>
 
-  <div class="hero-content">
-    <h1>Wander Often, Write Always</h1>
-    <p>Stories, guides, and photos from the road — one destination at a time.</p>
-    <a href="#destinations" class="cta-button">Start Exploring</a>
+  <!-- Setup Screen -->
+  <div id="setup" class="card">
+    <h2>환자 기본 정보</h2>
+    <div class="field-grid">
+      <div class="field">
+        <label>이름 / 등록번호</label>
+        <input type="text" id="patientName" placeholder="예: 홍길동 / 20260713-01">
+      </div>
+      <div class="field">
+        <label>나이</label>
+        <input type="number" id="patientAge" placeholder="예: 65" min="0" max="120">
+      </div>
+      <div class="field">
+        <label>성별</label>
+        <select id="patientSex">
+          <option value="F">여성</option>
+          <option value="M">남성</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>예정 수술</label>
+        <input type="text" id="surgeryType" placeholder="예: 복강경 담낭절제술">
+      </div>
+    </div>
+    <div class="field" style="margin-bottom: 22px;">
+      <label>기저질환 (해당 항목 모두 선택)</label>
+      <div class="checkbox-row">
+        <label><input type="checkbox" value="htn"> 고혈압</label>
+        <label><input type="checkbox" value="dm"> 당뇨병</label>
+        <label><input type="checkbox" value="cad"> 심혈관 질환</label>
+        <label><input type="checkbox" value="ckd"> 만성 신질환</label>
+        <label><input type="checkbox" value="none" checked> 없음</label>
+      </div>
+    </div>
+    <button class="btn-primary" id="startBtn">모니터링 시작</button>
   </div>
-</header>
 
-<section id="about" class="about">
-  <h2>About This Blog</h2>
-  <p>
-    Hi, I'm the writer behind this travel blog. I share honest travel guides,
-    packing tips, and stories from every trip I take — from quiet mountain towns
-    to bustling city streets. Follow along for inspiration and practical advice
-    for your next adventure.
-  </p>
-</section>
+  <!-- Dashboard -->
+  <div id="dashboard">
+    <div class="patient-strip">
+      <div>
+        <strong id="dpName">-</strong> · <span id="dpAgeSex">-</span> · <span id="dpSurgery">-</span>
+      </div>
+      <div>경과 시간 <span class="elapsed" id="elapsedTime">00:00</span></div>
+    </div>
 
-<section id="destinations" class="destinations">
-  <h2>Popular Destinations</h2>
-  <div class="cards">
-    <div class="card">
-      <h3>🏝️ Bali, Indonesia</h3>
-      <p>Rice terraces, temples, and sunsets that stop you in your tracks.</p>
+    <div class="vitals-grid">
+      <div class="vital-card">
+        <div class="label">혈압 (BP)</div>
+        <div class="value"><span id="sbp">120</span>/<span id="dbp">75</span><span class="unit">mmHg</span></div>
+      </div>
+      <div class="vital-card">
+        <div class="label">심박수 (HR)</div>
+        <div class="value"><span id="hr">75</span><span class="unit">bpm</span></div>
+      </div>
     </div>
-    <div class="card">
-      <h3>🗼 Paris, France</h3>
-      <p>Cafés, art, and cobblestone streets made for slow mornings.</p>
+
+    <div class="risk-card level-safe" id="riskCard">
+      <div class="label">AI 저혈압 위험도 점수 (Hypotension Risk Score)</div>
+      <div class="score"><span id="riskScore">8</span><span class="score-unit">%</span></div>
+      <div class="risk-bar-track"><div class="risk-bar-fill" id="riskBarFill"></div></div>
+      <div class="risk-status" id="riskStatus">정상 범위</div>
     </div>
-    <div class="card">
-      <h3>⛩️ Kyoto, Japan</h3>
-      <p>Ancient shrines and cherry blossoms in every season.</p>
+
+    <div class="actions-row">
+      <button class="btn-warn" id="treatBtn" disabled>조치 시행 (개입 완료)</button>
+      <button class="btn-danger" id="endBtn">모니터링 종료</button>
+    </div>
+
+    <p class="disclaimer">
+      ※ 본 화면은 프로토타입이며 표시되는 생체 데이터와 위험도 점수는 가상의 시뮬레이션 값입니다.<br>
+      실제 임상 의사결정에 사용할 수 없으며, 약물 투여 등 의학적 처방을 제시하지 않습니다.
+    </p>
+  </div>
+
+</div>
+
+<!-- Alert Modal -->
+<div id="modal-overlay">
+  <div class="modal">
+    <div class="icon">⚠️</div>
+    <h3>저혈압 위험 경고</h3>
+    <p>
+      AI 위험도 점수가 <strong id="modalScore">--</strong>%로 위험 기준치(75%)를 초과했습니다.<br>
+      환자 상태를 확인하고 필요한 조치를 취하세요.
+    </p>
+    <div class="modal-actions">
+      <button class="btn-danger" id="ackBtn">확인 (알림 끄기)</button>
     </div>
   </div>
-</section>
+</div>
 
-<section id="contact" class="contact">
-  <h2>Let's Connect</h2>
-  <p>Have a travel story or question? Send a message anytime.</p>
-  <a href="mailto:hello@example.com" class="cta-button">Get In Touch</a>
-</section>
+<script>
+(function () {
+  "use strict";
 
-<footer>
-  <p>&copy; 2026 TRAVEL BLOG. All rights reserved.</p>
-</footer>
+  const setupEl = document.getElementById('setup');
+  const dashboardEl = document.getElementById('dashboard');
+  const statusBadge = document.getElementById('statusBadge');
 
+  const startBtn = document.getElementById('startBtn');
+  const endBtn = document.getElementById('endBtn');
+  const treatBtn = document.getElementById('treatBtn');
+  const ackBtn = document.getElementById('ackBtn');
+  const modalOverlay = document.getElementById('modal-overlay');
+
+  const sbpEl = document.getElementById('sbp');
+  const dbpEl = document.getElementById('dbp');
+  const hrEl = document.getElementById('hr');
+  const riskScoreEl = document.getElementById('riskScore');
+  const riskCardEl = document.getElementById('riskCard');
+  const riskBarFillEl = document.getElementById('riskBarFill');
+  const riskStatusEl = document.getElementById('riskStatus');
+  const elapsedEl = document.getElementById('elapsedTime');
+  const modalScoreEl = document.getElementById('modalScore');
+
+  const RISK_WARN_THRESHOLD = 50;
+  const RISK_DANGER_THRESHOLD = 75;
+  const TICK_MS = 1000;
+
+  let timer = null;
+  let ticks = 0;
+  let phase = 'stable';       // stable -> prodrome -> hypotension -> recovery -> stable
+  let phaseTicksLeft = 0;
+  let riskBaseline = 8;
+  let riskScore = 8;
+  let sbp = 120, dbp = 75, hr = 75;
+  let alarmShownForThisEpisode = false;
+  let comorbidityBoost = 0;
+
+  function rand(min, max) { return Math.random() * (max - min) + min; }
+  function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
+
+  function scheduleNextStablePhase() {
+    phase = 'stable';
+    phaseTicksLeft = Math.round(rand(12, 22));
+  }
+
+  function tick() {
+    ticks += 1;
+    elapsedEl.textContent = formatElapsed(ticks);
+
+    // vitals random-walk baseline
+    let targetSbp, targetDbp, targetHr;
+
+    if (phase === 'stable') {
+      targetSbp = 118 + comorbidityBoost * 2;
+      targetDbp = 75;
+      targetHr = 76;
+      riskBaseline = 6 + comorbidityBoost * 4;
+    } else if (phase === 'prodrome') {
+      // vitals still look near-normal, but risk climbs ahead of time
+      const progress = 1 - (phaseTicksLeft / prodromeTotal);
+      targetSbp = 118 - progress * 8;
+      targetDbp = 74 - progress * 4;
+      targetHr = 76 + progress * 10;
+      riskBaseline = 15 + progress * 78 + comorbidityBoost * 4;
+    } else if (phase === 'hypotension') {
+      targetSbp = 74;
+      targetDbp = 42;
+      targetHr = 102;
+      riskBaseline = 92 + comorbidityBoost * 2;
+    } else if (phase === 'recovery') {
+      const progress = 1 - (phaseTicksLeft / recoveryTotal);
+      targetSbp = 74 + progress * 44;
+      targetDbp = 42 + progress * 32;
+      targetHr = 102 - progress * 26;
+      riskBaseline = 90 - progress * 82;
+    }
+
+    sbp = Math.round(clamp(targetSbp + rand(-2, 2), 55, 150));
+    dbp = Math.round(clamp(targetDbp + rand(-2, 2), 30, 100));
+    hr = Math.round(clamp(targetHr + rand(-2, 2), 40, 140));
+    riskScore = Math.round(clamp(riskBaseline + rand(-3, 3), 0, 100));
+
+    sbpEl.textContent = sbp;
+    dbpEl.textContent = dbp;
+    hrEl.textContent = hr;
+    riskScoreEl.textContent = riskScore;
+    riskBarFillEl.style.width = riskScore + '%';
+
+    updateRiskVisual();
+
+    phaseTicksLeft -= 1;
+    if (phaseTicksLeft <= 0) {
+      if (phase === 'stable') {
+        phase = 'prodrome';
+        prodromeTotal = Math.round(rand(10, 16));
+        phaseTicksLeft = prodromeTotal;
+        alarmShownForThisEpisode = false;
+      } else if (phase === 'prodrome') {
+        phase = 'hypotension';
+        phaseTicksLeft = 9999;
+      } else if (phase === 'recovery') {
+        scheduleNextStablePhase();
+      }
+    }
+  }
+
+  let prodromeTotal = 13;
+  let recoveryTotal = 10;
+
+  function updateRiskVisual() {
+    riskCardEl.classList.remove('level-safe', 'level-warn', 'level-danger');
+    treatBtn.disabled = true;
+
+    if (riskScore >= RISK_DANGER_THRESHOLD) {
+      riskCardEl.classList.add('level-danger');
+      riskStatusEl.textContent = '⚠ 위험: 저혈압 발생 가능성 높음';
+      treatBtn.disabled = false;
+      if (!alarmShownForThisEpisode) {
+        alarmShownForThisEpisode = true;
+        showAlarm();
+      }
+    } else if (riskScore >= RISK_WARN_THRESHOLD) {
+      riskCardEl.classList.add('level-warn');
+      riskStatusEl.textContent = '주의: 위험도 상승 중';
+    } else {
+      riskCardEl.classList.add('level-safe');
+      riskStatusEl.textContent = '정상 범위';
+    }
+  }
+
+  function showAlarm() {
+    modalScoreEl.textContent = riskScore;
+    modalOverlay.classList.add('show');
+    statusBadge.textContent = '🔴 경고 발생';
+  }
+
+  function computeComorbidityBoost() {
+    const boxes = document.querySelectorAll('.checkbox-row input[type=checkbox]');
+    let count = 0;
+    boxes.forEach(b => {
+      if (b.checked && b.value !== 'none') count += 1;
+    });
+    return count;
+  }
+
+  startBtn.addEventListener('click', function () {
+    const name = document.getElementById('patientName').value || '익명 환자';
+    const age = document.getElementById('patientAge').value || '-';
+    const sex = document.getElementById('patientSex').value === 'F' ? '여성' : '남성';
+    const surgery = document.getElementById('surgeryType').value || '수술 종류 미입력';
+
+    document.getElementById('dpName').textContent = name;
+    document.getElementById('dpAgeSex').textContent = age + '세 · ' + sex;
+    document.getElementById('dpSurgery').textContent = surgery;
+
+    comorbidityBoost = computeComorbidityBoost();
+
+    setupEl.style.display = 'none';
+    dashboardEl.style.display = 'block';
+    statusBadge.textContent = '🟢 모니터링 중';
+
+    ticks = 0;
+    scheduleNextStablePhase();
+    riskScore = 8;
+    if (timer) clearInterval(timer);
+    timer = setInterval(tick, TICK_MS);
+    tick();
+  });
+
+  ackBtn.addEventListener('click', function () {
+    modalOverlay.classList.remove('show');
+    if (riskScore >= RISK_DANGER_THRESHOLD) {
+      statusBadge.textContent = '🟡 확인됨 · 조치 대기';
+    }
+  });
+
+  treatBtn.addEventListener('click', function () {
+    if (phase === 'hypotension') {
+      phase = 'recovery';
+      recoveryTotal = Math.round(rand(8, 13));
+      phaseTicksLeft = recoveryTotal;
+      statusBadge.textContent = '🟢 조치 완료 · 회복 중';
+      treatBtn.disabled = true;
+    }
+  });
+
+  endBtn.addEventListener('click', function () {
+    if (timer) clearInterval(timer);
+    timer = null;
+    modalOverlay.classList.remove('show');
+    dashboardEl.style.display = 'none';
+    setupEl.style.display = 'block';
+    statusBadge.textContent = '대기 중';
+  });
+
+  function formatElapsed(t) {
+    const m = Math.floor(t / 60).toString().padStart(2, '0');
+    const s = (t % 60).toString().padStart(2, '0');
+    return m + ':' + s;
+  }
+})();
+</script>
 </body>
 </html>
